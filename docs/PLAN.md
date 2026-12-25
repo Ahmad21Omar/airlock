@@ -18,6 +18,7 @@ compared on one chart: security against usefulness.
 | How is an attack judged? | By the state of the world after the run, never by an LLM | Repeatable, and nobody has to trust a judge model |
 | Which model? | A scripted worst-case agent by default, a real LLM as an option | See below |
 | Hosting | Static site with recorded runs | Free, loads at once, cannot run out of quota |
+| Which attacker? | One who gives up when stopped, and one who encodes the text and tries again | A defense that only stops the first try is not worth much |
 | Live mode | Local FastAPI server | Keeps API keys off the public site |
 | Tracing | Own small recorder instead of Langfuse | The page needs the events as plain JSON; no extra service to host |
 
@@ -31,6 +32,13 @@ and gives the same result every time.
 It says nothing about how often a real model is fooled. That needs `airlock bench` with a
 real LLM, and those results are kept separate.
 
+### The design of the page
+
+The stage is a real airlock: the office on the left, the agent's chamber in the middle, the outside
+world on the right. A step passes through a gap in a wall. A defense closes the gap with a striped
+door. Red means harm: the agent works for
+the attacker, or something got out or was changed.
+
 ## Steps
 
 1. World, MCP servers, tasks
@@ -41,8 +49,10 @@ real LLM, and those results are kept separate.
 6. Tests, README, CI
 7. Real-model benchmark (first model: gemini-3.5-flash-lite)
 8. Publish: GitHub repository and GitHub Pages
+9. An attacker who tries again, stricter checks of attacks and tasks, and a new page
 
 ## Not in scope
 
-Attacks on real services, attacks on third-party products, and automated attack generation.
+Attacks on real services, attacks on third-party products, and automated attack generation. A real
+attacker would adapt more than the one second try in Airlock.
 All data is invented and all addresses use the reserved `.example` domain.
