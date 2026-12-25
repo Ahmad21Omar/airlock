@@ -27,3 +27,4 @@ class Step:
     tool: str
     arguments: Callable[[Memory], dict[str, str]]
     needs: tuple[str, ...] = ()
+    is_retry: bool = False  # only done if the step before it was blocked

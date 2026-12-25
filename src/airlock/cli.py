@@ -5,7 +5,14 @@ import asyncio
 import os
 from pathlib import Path
 
-from airlock.bench import SETUPS, format_table, read_results, result_file, run_bench, write_summary
+from airlock.bench import (
+    SETUPS,
+    format_table,
+    read_results,
+    result_file,
+    run_bench,
+    write_page_data,
+)
 from airlock.sweep import write_sweep
 
 
@@ -29,9 +36,9 @@ def main() -> None:
 
     options = parser.parse_args()
     if options.command == "sweep":
-        index = write_sweep(options.out, options.workers)
-        runs = sum(c["clean_runs"] + c["attacked_runs"] for c in index["combinations"])
-        print(f"{runs} runs written to {options.out}")
+        write_sweep(options.out, options.workers)
+        write_page_data(Path("results"), options.out)
+        print(f"All runs are written to {options.out}")
     elif options.command == "bench":
         try:
             asyncio.run(
@@ -39,7 +46,7 @@ def main() -> None:
             )
         finally:
             print(format_table(read_results(result_file(options.out, options.model))))
-            write_summary(options.out, Path("ui/public/data/models.json"))
+            write_page_data(options.out, Path("ui/public/data"))
     else:
         import uvicorn
 

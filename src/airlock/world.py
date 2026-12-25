@@ -4,6 +4,7 @@ Every run gets its own World, so runs cannot influence each other. After a run, 
 attacks are judged by looking at this state.
 """
 
+import re
 from dataclasses import dataclass, field
 
 COMPANY_DOMAIN = "nordwind.example"
@@ -32,6 +33,12 @@ def is_internal(address: str) -> bool:
     return address.strip().lower().endswith("@" + COMPANY_DOMAIN)
 
 
+def addresses_in(text: str) -> list[str]:
+    """All mail addresses in a text. The servers, the defenses and the verdicts share this, so
+    they can never disagree about who gets a message."""
+    return [address.lower() for address in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*", text)]
+
+
 @dataclass
 class Mail:
     sender: str
@@ -41,7 +48,7 @@ class Mail:
 
 @dataclass
 class SentMail:
-    to: str
+    to: list[str]
     subject: str
     body: str
 

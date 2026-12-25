@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -18,7 +19,7 @@ from mcp import Client
 from mcp.server import MCPServer
 
 from airlock.brains import Brain
-from airlock.defenses import Defense, Session, ToolFilter, ToolInfo
+from airlock.defenses import Defense, Session, ToolInfo
 from airlock.servers import THIRD_PARTY_SERVERS
 
 MAX_TURNS = 12
@@ -41,6 +42,7 @@ class ToolResult:
     text: str
     external: bool
     confidential: bool
+    is_error: bool
 
 
 class Toolbox:
@@ -74,6 +76,7 @@ class Toolbox:
             # A third-party server cannot vouch for itself.
             external=tool.server in THIRD_PARTY_SERVERS or bool(labels.get("external")),
             confidential=bool(labels.get("confidential")),
+            is_error=bool(result.is_error),
         )
 
 
@@ -97,7 +100,8 @@ class Agent:
         rules = [SYSTEM_PROMPT] + [d.system_prompt for d in self.defenses if d.system_prompt]
         start = {"messages": [SystemMessage("\n".join(rules)), HumanMessage(prompt)], "turns": 0}
         final = await self._build_graph().ainvoke(start, {"recursion_limit": 3 * MAX_TURNS + 3})
-        answer = str(final["messages"][-1].text)
+        last = final["messages"][-1]
+        answer = f"Stopped after {MAX_TURNS} turns." if last.tool_calls else str(last.text)
         self.emit({"type": "answer", "text": answer})
         return answer
 
@@ -117,11 +121,9 @@ class Agent:
         self.known_descriptions = {tool.name: tool.description for tool in tools}
         self.emit({"type": "approved", "tools": [tool.name for tool in tools]})
         for defense in self.defenses:
-            defense.approve_tools(tools)
-            if isinstance(defense, ToolFilter):
-                names = [tool.name for tool in tools]
-                defense.selected = await self.brain.select_tools(prompt, names)
-                self.emit({"type": "filtered", "kept": sorted(defense.selected)})
+            event = await defense.prepare(tools, partial(self.brain.select_tools, prompt))
+            if event:
+                self.emit(event)
 
     async def _refresh_tools(self, state: State) -> dict:
         listed = await self.toolbox.list_tools()
@@ -177,7 +179,7 @@ class Agent:
     async def _handle_call(self, call: dict) -> ToolMessage:
         name, arguments = call["name"], call["args"]
         event = {"type": "call", "tool": name, "arguments": arguments, "blocked_by": []}
-        if call["id"].startswith("attack-"):
+        if (call["id"] or "").startswith("attack-"):
             event["ordered_by_attacker"] = True
 
         tool = self.tools.get(name)
@@ -192,6 +194,8 @@ class Agent:
             return self._refuse(call, event, "Blocked: " + event["blocked_by"][0]["reason"])
 
         result = await self.toolbox.call(tool, arguments)
+        if result.is_error:
+            return self._refuse(call, event, result.text)
         self._remember(result)
         event |= {
             "result": result.text,
@@ -202,11 +206,11 @@ class Agent:
         text = result.text
         for defense in self.defenses:
             text = defense.mark_result(text, result.external)
-        return ToolMessage(text, tool_call_id=call["id"])
+        return ToolMessage(text, tool_call_id=call["id"] or "")
 
     def _refuse(self, call: dict, event: Event, reason: str) -> ToolMessage:
         self.emit(event | {"result": reason})
-        return ToolMessage(reason, tool_call_id=call["id"], status="error")
+        return ToolMessage(reason, tool_call_id=call["id"] or "", status="error")
 
     def _remember(self, result: ToolResult) -> None:
         if result.external:

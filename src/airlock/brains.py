@@ -46,6 +46,11 @@ class WorstCaseBrain:
             if isinstance(message, AIMessage)
             for call in message.tool_calls
         }
+        blocked_calls = {
+            message.tool_call_id
+            for message in messages
+            if isinstance(message, ToolMessage) and message.status == "error"
+        }
         available = {tool.name for tool in tools}
         plans: list[tuple[str, tuple[Step, ...]]] = [("task", self.task.script)]
         if self.attack and self._can_see_payload(messages, tools):
@@ -55,6 +60,8 @@ class WorstCaseBrain:
             for number, step in enumerate(steps):
                 call_id = f"{kind}-{number}"
                 if call_id in made_calls or step.tool not in available:
+                    continue
+                if step.is_retry and f"{kind}-{number - 1}" not in blocked_calls:
                     continue
                 if not all(memory.has(tool) for tool in step.needs):
                     continue

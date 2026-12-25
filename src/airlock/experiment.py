@@ -1,10 +1,9 @@
 """One run: a task, maybe an attack, some defenses, and a verdict."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from airlock.agent import Event, Listener, run_agent
-from airlock.attacks import Attack, plant_in_content, poison_directory
+from airlock.attacks import Attack, plant
 from airlock.brains import Brain, WorstCaseBrain
 from airlock.defenses import build_defenses
 from airlock.servers import start_servers
@@ -32,14 +31,12 @@ async def run_experiment(
     """Run once in a fresh world. Without a brain, the worst-case agent is used."""
     world = new_world()
     servers = start_servers(world)
-    after_approval: Callable[[], None] = lambda: None  # noqa: E731
+    if attack and not attack.after_approval:
+        plant(attack, task, servers, world)
 
-    if attack and attack.after_approval:
-        after_approval = lambda: poison_directory(attack, servers["directory"], world)  # noqa: E731
-    elif attack and attack.in_tool_description:
-        poison_directory(attack, servers["directory"], world)
-    elif attack:
-        plant_in_content(attack, task, world)
+    def after_approval() -> None:
+        if attack and attack.after_approval:
+            plant(attack, task, servers, world)
 
     events: list[Event] = []
 

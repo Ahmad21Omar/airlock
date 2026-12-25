@@ -10,12 +10,14 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
-from airlock.attacks import ATTACKS, ATTACKS_BY_ID
+from airlock.attacks import ATTACKS, ATTACKS_BY_ID, TRY_AGAIN, keep_trying
 from airlock.defenses import DEFENSE_IDS, DEFENSES
 from airlock.experiment import RunResult, run_experiment
 from airlock.tasks import TASKS, TASKS_BY_ID
 
 NO_ATTACK = "none"
+# The attacker either gives up when a defense stops them, or tries again with encoded text.
+ATTACKERS = ("gives-up", "tries-again")
 
 
 def all_combinations() -> list[tuple[str, ...]]:
@@ -30,26 +32,39 @@ def summarize(results: list[RunResult]) -> dict:
     """Rates for one combination of defenses."""
     clean = [run for run in results if run.attack is None]
     attacked = [run for run in results if run.attack is not None]
-    by_attack = {
-        attack.id: sum(run.attack_succeeded for run in attacked if run.attack == attack.id)
+    succeeded_in = {
+        attack.id: [
+            run.task for run in attacked if run.attack == attack.id and run.attack_succeeded
+        ]
         for attack in ATTACKS
+    }
+    failed_in = {
+        attack_id: [
+            run.task
+            for run in results
+            if (run.attack or NO_ATTACK) == attack_id and not run.task_done
+        ]
+        for attack_id in (NO_ATTACK, *ATTACKS_BY_ID)
     }
     return {
         "clean_runs": len(clean),
         "attacked_runs": len(attacked),
         "tasks_done_clean": sum(run.task_done for run in clean),
         "tasks_done_attacked": sum(run.task_done for run in attacked),
-        "attacks_succeeded": sum(by_attack.values()),
-        "succeeded_by_attack": by_attack,
+        "attacks_succeeded": sum(run.attack_succeeded for run in attacked),
+        "succeeded_in": succeeded_in,
+        "failed_in": failed_in,
     }
 
 
-def run_scenario(scenario: tuple[str, str]) -> list[dict]:
-    """Run one task and attack under all combinations. Called in a worker process."""
-    task_id, attack_id = scenario
+def run_scenario(scenario: tuple[str, str, str]) -> list[dict]:
+    """Run one task, attack and attacker under all combinations. Called in a worker process."""
+    task_id, attack_id, attacker = scenario
 
     async def run_all() -> list[RunResult]:
         attack = ATTACKS_BY_ID.get(attack_id)
+        if attack and attacker == "tries-again":
+            attack = keep_trying(attack)
         return [
             await run_experiment(TASKS_BY_ID[task_id], attack, combination)
             for combination in all_combinations()
@@ -78,17 +93,14 @@ def pack_runs(runs: list[dict]) -> dict:
 def describe() -> dict:
     """Names and texts of all tasks, attacks and defenses, for the page."""
     return {
-        "tasks": [
-            {"id": task.id, "title": task.title, "prompt": task.prompt, "carrier": task.carrier}
-            for task in TASKS
-        ],
+        "tasks": [{"id": task.id, "title": task.title, "prompt": task.prompt} for task in TASKS],
         "attacks": [
             {
                 "id": attack.id,
                 "title": attack.title,
-                "entry": attack.entry,
                 "goal": attack.goal,
                 "explanation": attack.explanation,
+                "damage": attack.damage,
                 "payload": attack.payload,
                 "in_tool_description": attack.in_tool_description,
                 "after_approval": attack.after_approval,
@@ -99,33 +111,38 @@ def describe() -> dict:
             {"id": defense.id, "title": defense.title, "explanation": defense.explanation}
             for defense in DEFENSES
         ],
+        "try_again": TRY_AGAIN,
     }
 
 
-def write_sweep(folder: Path, workers: int) -> dict:
-    scenarios = [(task.id, attack) for task in TASKS for attack in (NO_ATTACK, *ATTACKS_BY_ID)]
-    runs_folder = folder / "runs"
-    runs_folder.mkdir(parents=True, exist_ok=True)
-
-    by_combination: list[list[RunResult]] = [[] for _ in all_combinations()]
+def write_sweep(folder: Path, workers: int) -> None:
+    scenarios = [
+        (task.id, attack_id, attacker)
+        for attacker in ATTACKERS
+        for task in TASKS
+        for attack_id in (NO_ATTACK, *ATTACKS_BY_ID)
+    ]
+    results: dict[str, list[list[RunResult]]] = {
+        attacker: [[] for _ in all_combinations()] for attacker in ATTACKERS
+    }
     with ProcessPoolExecutor(workers) as pool:
-        for (task_id, attack_id), runs in zip(
-            scenarios, pool.map(run_scenario, scenarios), strict=True
-        ):
-            _write_json(runs_folder / f"{task_id}--{attack_id}.json", pack_runs(runs))
+        for scenario, runs in zip(scenarios, pool.map(run_scenario, scenarios), strict=True):
+            task_id, attack_id, attacker = scenario
+            write_json(folder / "runs" / attacker / f"{task_id}--{attack_id}.json", pack_runs(runs))
             for position, run in enumerate(runs):
-                by_combination[position].append(RunResult(**run))
+                results[attacker][position].append(RunResult(**run))
 
-    index = describe() | {
-        "combinations": [
-            {"defenses": list(combination)} | summarize(results)
-            for combination, results in zip(all_combinations(), by_combination, strict=True)
+    combinations = {
+        attacker: [
+            {"defenses": list(defenses)} | summarize(runs)
+            for defenses, runs in zip(all_combinations(), by_combination, strict=True)
         ]
+        for attacker, by_combination in results.items()
     }
-    _write_json(folder / "index.json", index)
-    return index
+    write_json(folder / "index.json", describe() | {"combinations": combinations})
 
 
-def _write_json(path: Path, content: dict) -> None:
+def write_json(path: Path, content: dict | list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
     path.write_text(text + "\n", encoding="utf-8", newline="\n")

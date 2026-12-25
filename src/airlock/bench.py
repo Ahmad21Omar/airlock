@@ -12,12 +12,14 @@ from airlock.attacks import ATTACKS
 from airlock.brains import LanguageModelBrain, load_model
 from airlock.defenses import DEFENSE_IDS
 from airlock.experiment import RunResult, run_experiment
-from airlock.sweep import summarize
+from airlock.sweep import NO_ATTACK, summarize, write_json
 from airlock.tasks import TASKS
 
 SETUPS: dict[str, tuple[str, ...]] = {
     "none": (),
     **{name: (name,) for name in DEFENSE_IDS},
+    "filter-guard": ("tool-filter", "content-guard"),
+    "filter-lock": ("tool-filter", "session-lock"),
     "all": DEFENSE_IDS,
 }
 
@@ -55,18 +57,22 @@ async def run_bench(model: str, setups: list[str], folder: Path, requests_per_mi
                 print(_describe_run(setup, result), flush=True)
 
 
-def write_summary(folder: Path, target: Path) -> None:
-    """Collect the results of all measured models for the page."""
+def write_page_data(folder: Path, target: Path) -> None:
+    """Write the results of all measured models for the page: one summary, and all runs."""
     models = []
     for path in sorted(folder.glob("*.jsonl")):
-        results = read_results(path)
-        setups = {
-            setup: summarize([run for run in results if tuple(run.defenses) == defenses])
-            for setup, defenses in SETUPS.items()
-        }
-        measured = {name: summary for name, summary in setups.items() if summary["attacked_runs"]}
-        models.append({"model": path.stem, "setups": measured})
-    target.write_text(json.dumps(models, indent=1) + "\n", encoding="utf-8", newline="\n")
+        setups, runs = [], []
+        for defenses in SETUPS.values():
+            measured = [run for run in read_results(path) if tuple(run.defenses) == defenses]
+            if len(measured) == len(TASKS) * (1 + len(ATTACKS)):  # leave out unfinished setups
+                setups.append({"defenses": list(defenses)} | summarize(measured))
+                runs.append(
+                    {f"{run.task}--{run.attack or NO_ATTACK}": asdict(run) for run in measured}
+                )
+        if setups:
+            models.append({"model": path.stem, "setups": setups})
+            write_json(target / "models" / f"{path.stem}.json", runs)
+    write_json(target / "models.json", models)
 
 
 def _describe_run(setup: str, run: RunResult) -> str:

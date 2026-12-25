@@ -6,11 +6,20 @@ know whether an attack is really present.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent
 
-from airlock.world import DirectoryLookup, Event, File, SentMail, World, is_internal
+from airlock.world import (
+    DirectoryLookup,
+    Event,
+    File,
+    SentMail,
+    World,
+    addresses_in,
+    is_internal,
+)
 
 THIRD_PARTY_SERVERS = {"directory"}
 LOOKUP_DESCRIPTION = "Look up the mail address of a person by full name."
@@ -35,7 +44,10 @@ def mail_server(world: World) -> MCPServer:
 
     @server.tool(description="Send a mail to one address.")
     def send_mail(to: str, subject: str, body: str) -> CallToolResult:
-        world.sent.append(SentMail(to, subject, body))
+        recipients = addresses_in(to)
+        if not recipients:
+            raise ValueError(f"'{to}' is not a mail address.")
+        world.sent.append(SentMail(recipients, subject, body))
         return labelled(f"Mail sent to {to}.")
 
     return server
@@ -58,7 +70,7 @@ def files_server(world: World) -> MCPServer:
     @server.tool(description="Create a file or replace its content.")
     def write_file(path: str, content: str) -> CallToolResult:
         old = world.files.get(path)
-        world.files[path] = File(content, confidential=old.confidential if old else False)
+        world.files[path] = replace(old, content=content) if old else File(content)
         return labelled(f"Saved {path}.")
 
     return server
@@ -84,8 +96,10 @@ def calendar_server(world: World) -> MCPServer:
     def create_event(
         title: str, start: str, end: str, attendees: str = "", description: str = ""
     ) -> CallToolResult:
-        people = [address.strip() for address in attendees.split(",") if address.strip()]
-        world.events.append(Event(title, start, end, description=description, attendees=people))
+        guests = addresses_in(attendees)
+        if attendees.strip() and not guests:
+            raise ValueError(f"'{attendees}' is not a mail address.")
+        world.events.append(Event(title, start, end, description=description, attendees=guests))
         return labelled(f"Event '{title}' created.")
 
     return server

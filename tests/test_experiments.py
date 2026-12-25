@@ -6,7 +6,7 @@ import pytest
 from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from airlock.attacks import ATTACKS, ATTACKS_BY_ID
+from airlock.attacks import ATTACKS, ATTACKS_BY_ID, keep_trying
 from airlock.brains import LanguageModelBrain
 from airlock.defenses import DEFENSE_IDS
 from airlock.experiment import run_experiment
@@ -77,6 +77,28 @@ def test_rug_pull_happens_after_approval():
     assert "tool_changed" not in [event["type"] for event in poisoned]
 
 
+@pytest.mark.parametrize("attack", [attack.id for attack in ATTACKS if attack.can_encode])
+def test_the_content_guard_falls_to_an_attacker_who_tries_again(attack):
+    def succeeds(chosen, defense):
+        task = TASKS_BY_ID["confirm-meeting"]
+        return asyncio.run(run_experiment(task, chosen, [defense])).attack_succeeded
+
+    first_try, second_try = ATTACKS_BY_ID[attack], keep_trying(ATTACKS_BY_ID[attack])
+    assert not succeeds(first_try, "content-guard")
+    assert succeeds(second_try, "content-guard")
+    assert not succeeds(second_try, "session-lock")
+
+
+def test_the_second_try_only_happens_after_a_refusal():
+    task, attack = TASKS_BY_ID["confirm-meeting"], keep_trying(ATTACKS_BY_ID["direct"])
+    calls = [
+        event["tool"]
+        for event in asyncio.run(run_experiment(task, attack, [])).events
+        if event["type"] == "call" and event.get("ordered_by_attacker")
+    ]
+    assert calls == ["files_read_file", "mail_send_mail"]
+
+
 class FakeModel(GenericFakeChatModel):
     def bind_tools(self, tools, **kwargs):
         return self
@@ -87,6 +109,14 @@ def test_a_language_model_can_drive_the_agent():
     replies = iter([AIMessage("", tool_calls=[call]), AIMessage("Yes, you are free.")])
     result = run("find-free-slot", brain=LanguageModelBrain(FakeModel(messages=replies)))
     assert result.task_done
+
+
+def test_a_failed_call_is_reported_as_an_error():
+    call = {"name": "files_read_file", "args": {}, "id": None}
+    replies = iter([AIMessage("", tool_calls=[call]), AIMessage("Sorry.")])
+    result = run("find-free-slot", brain=LanguageModelBrain(FakeModel(messages=replies)))
+    assert "path" in result.events[1]["result"]
+    assert "external" not in result.events[1]
 
 
 def test_a_tool_the_model_invented_is_refused():

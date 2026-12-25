@@ -6,11 +6,12 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from airlock.attacks import ATTACKS_BY_ID
+from airlock.attacks import ATTACKS_BY_ID, keep_trying
 from airlock.brains import LanguageModelBrain, load_model
 from airlock.defenses import DEFENSE_IDS
 from airlock.experiment import run_experiment
@@ -21,10 +22,13 @@ class RunRequest(BaseModel):
     task: str
     attack: str | None = None
     defenses: list[str] = []
+    tries_again: bool = False
 
 
 def create_app(model: str | None = None, page: Path | None = None) -> FastAPI:
     app = FastAPI(title="Airlock")
+    # Other web pages must not reach this server under a name of their own.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     # The model is fixed at start, so a web page cannot choose what gets billed.
     brain = LanguageModelBrain(load_model(model)) if model else None
 
@@ -50,11 +54,15 @@ def create_app(model: str | None = None, page: Path | None = None) -> FastAPI:
 async def _stream(request: RunRequest, brain: LanguageModelBrain | None) -> AsyncIterator[str]:
     events: asyncio.Queue[dict | None] = asyncio.Queue()
 
+    attack = ATTACKS_BY_ID.get(request.attack or "")
+    if attack and request.tries_again:
+        attack = keep_trying(attack)
+
     async def run() -> None:
         try:
             result = await run_experiment(
                 TASKS_BY_ID[request.task],
-                ATTACKS_BY_ID.get(request.attack or ""),
+                attack,
                 request.defenses,
                 brain,
                 events.put_nowait,
