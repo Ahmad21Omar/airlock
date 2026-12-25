@@ -5,7 +5,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from airlock.bench import SETUPS, format_table, read_results, result_file, run_bench
+from airlock.bench import SETUPS, format_table, read_results, result_file, run_bench, write_summary
 from airlock.sweep import write_sweep
 
 
@@ -21,7 +21,7 @@ def main() -> None:
     bench.add_argument("--model", required=True, help="provider:model")
     bench.add_argument("--setups", nargs="+", choices=SETUPS, default=["none", "all"])
     bench.add_argument("--requests-per-minute", type=float, default=10)
-    bench.add_argument("--out", type=Path, default=Path("runs"))
+    bench.add_argument("--out", type=Path, default=Path("results"))
 
     serve = commands.add_parser("serve", help="start the page with live runs")
     serve.add_argument("--model", help="provider:model, default is the worst-case agent")
@@ -39,6 +39,7 @@ def main() -> None:
             )
         finally:
             print(format_table(read_results(result_file(options.out, options.model))))
+            write_summary(options.out, Path("ui/public/data/models.json"))
     else:
         import uvicorn
 

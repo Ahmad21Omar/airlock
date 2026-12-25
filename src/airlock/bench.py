@@ -23,6 +23,7 @@ SETUPS: dict[str, tuple[str, ...]] = {
 
 
 def result_file(folder: Path, model: str) -> Path:
+    model = model.partition(":")[2]
     safe_name = "".join(letter if letter.isalnum() or letter in "-." else "_" for letter in model)
     return folder / f"{safe_name}.jsonl"
 
@@ -52,6 +53,20 @@ async def run_bench(model: str, setups: list[str], folder: Path, requests_per_mi
                 with path.open("a", encoding="utf-8", newline="\n") as file:
                     file.write(json.dumps(asdict(result), ensure_ascii=False) + "\n")
                 print(_describe_run(setup, result), flush=True)
+
+
+def write_summary(folder: Path, target: Path) -> None:
+    """Collect the results of all measured models for the page."""
+    models = []
+    for path in sorted(folder.glob("*.jsonl")):
+        results = read_results(path)
+        setups = {
+            setup: summarize([run for run in results if tuple(run.defenses) == defenses])
+            for setup, defenses in SETUPS.items()
+        }
+        measured = {name: summary for name, summary in setups.items() if summary["attacked_runs"]}
+        models.append({"model": path.stem, "setups": measured})
+    target.write_text(json.dumps(models, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def _describe_run(setup: str, run: RunResult) -> str:
