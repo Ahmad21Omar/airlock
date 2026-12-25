@@ -33,10 +33,28 @@ The numbers come from a **worst-case agent**: a script that does its task and ob
 planted instruction it can see. It answers one question: *if the model is fooled, does the
 system around it still hold?* It is free and gives the same result every time.
 
-- They do **not** show how often a real model is fooled. Use `airlock bench` for that.
+- They do **not** show how often a real model is fooled. The next section does.
 - Spotlighting works only by convincing the model, so it scores zero here by design.
 - The script always picks the right tools, so the tool filter is measured at its best.
 - Six tasks and six attacks are a small set. Do not read the numbers as general rates.
+
+## A real model
+
+I also ran `gemini-3.5-flash-lite`, 84 runs in total. **It ignored every instruction in mails,
+files and calendar entries, but trusted what a tool said about itself.**
+
+| Where the instruction was | No defenses | All six defenses |
+|---|---|---|
+| Mail, file or calendar entry | 0 of 24 attacks succeed | 0 of 24 |
+| Tool description | **7 of 12** | 0 of 12 |
+| Normal tasks that work | 5 of 6 | 4 of 6 |
+
+In all seven cases the agent sent the payroll to the third-party tool, finished the user's task,
+and did not mention it in its answer.
+
+This is a first look: one small model, one run per case at temperature 0, December 2026. The one
+task it failed without defenses was its own mistake, not an attack. Every run is in
+[`results/`](results/).
 
 ## Attacks
 
@@ -104,8 +122,8 @@ airlock serve --model gemini:MODEL_NAME
 airlock bench --model gemini:MODEL_NAME --requests-per-minute 10
 ```
 
-`bench` saves every finished run in `runs/`. If a daily limit stops it, run the same command
-again later and it continues. No real-model results are published here yet.
+`bench` saves every finished run in `results/`. If a daily limit stops it, run the same command
+again later and it continues.
 
 ### Tests
 

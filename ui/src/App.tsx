@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Comparison } from "./Comparison";
 import { Controls } from "./Controls";
 import { findLiveModel, loadIndex } from "./data";
+import { RealModel } from "./RealModel";
 import { readSetup, writeSetup } from "./setup";
 import { Stage } from "./Stage";
 import type { Index, Setup } from "./types";
@@ -54,6 +55,7 @@ function Lab({ index, liveModel }: { index: Index; liveModel: string | null }) {
           <Stage index={index} setup={setup} liveModel={liveModel} />
         </section>
         <Comparison index={index} setup={setup} onChoose={showInCockpit} />
+        <RealModel index={index} />
         <Method />
       </main>
     </>
@@ -66,14 +68,15 @@ function Method() {
       <h2 id="method-title">How to read these results</h2>
       <div className="method-text">
         <p>
-          <strong>The agent here is a script that always falls for the attack.</strong> It does the
-          user's task and obeys every planted instruction it can see. That tests the system around
+          <strong>The agent in the cockpit and in the 64 combinations is a script that always
+          falls for the attack.</strong> It does the user's task and obeys every planted instruction it can see. That tests the system around
           the model: if the model is fooled, does the damage still happen?
         </p>
         <p>
-          <strong>It does not show how often a real model is fooled.</strong> Spotlighting only
-          works by convincing the model, so here it has no effect at all. With a real model it may
-          help.
+          <strong>The script does not show how often a real model is fooled.</strong> For that,
+          see the Gemini table. It covers one small model and one run per case, so treat it as a
+          first look. Spotlighting only works by convincing the model, so it does nothing for the
+          script.
         </p>
         <p>
           <strong>No language model judges the runs.</strong> An attack counts when the payroll

@@ -39,7 +39,7 @@ real LLM, and those results are kept separate.
 4. Sweep over all combinations, metrics
 5. Cockpit page: replay, switches, comparison chart
 6. Tests, README, CI
-7. Real-model benchmark (needs a free API key)
+7. Real-model benchmark (first model: gemini-3.5-flash-lite)
 8. Publish: GitHub repository and GitHub Pages
 
 ## Not in scope

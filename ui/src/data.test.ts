@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import index from "../public/data/index.json";
+import models from "../public/data/models.json";
 
 const find = (...defenses: string[]) =>
   index.combinations.find(
@@ -21,4 +22,15 @@ test("the runs are complete", () => {
     expect(item.clean_runs).toBe(index.tasks.length);
     expect(item.attacked_runs).toBe(index.tasks.length * index.attacks.length);
   }
+});
+
+test("the text about the real model matches its results", () => {
+  const { model, setups } = models[0]!;
+  expect(model).toMatch(/^gemini/);
+  const count = (inToolDescription: boolean) =>
+    index.attacks
+      .filter((attack) => attack.in_tool_description === inToolDescription)
+      .map((attack) => (setups.none.succeeded_by_attack as Record<string, number>)[attack.id]!)
+      .reduce((sum, value) => sum + value, 0);
+  expect([count(false), count(true), setups.all.attacks_succeeded]).toEqual([0, 7, 0]);
 });
