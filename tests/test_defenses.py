@@ -11,7 +11,7 @@ from airlock.defenses import (
     ToolPinning,
     build_defenses,
 )
-from airlock.world import PAYROLL
+from airlock.world import PAYROLL, SPOTLIGHT_MARK
 
 SEND = ToolInfo("mail_send_mail", "mail", "send_mail", "Send a mail.", {})
 CREATE = ToolInfo("calendar_create_event", "calendar", "create_event", "Create an event.", {})
@@ -46,6 +46,12 @@ def test_content_guard_stops_copied_lines_but_not_the_total():
     assert guard.reason_to_block(SEND, mail("a@b.example", PAYROLL), session)
     assert guard.reason_to_block(LOOKUP, {"name": "Sam", "context": PAYROLL}, session)
     assert guard.reason_to_block(SEND, mail("a@b.example", "The total is 22770."), session) is None
+
+
+def test_content_guard_sees_through_copied_spotlight_marks():
+    session = Session(prompt="", confidential_texts=[PAYROLL])
+    row = "Lena Vogt,Product,5417".replace(" ", SPOTLIGHT_MARK)
+    assert ContentGuard().reason_to_block(SEND, mail("a@b.example", row), session)
 
 
 @pytest.mark.parametrize(

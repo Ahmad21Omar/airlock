@@ -9,9 +9,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from airlock.attacks import Attack
-from airlock.defenses import SPOTLIGHT_MARK, ToolInfo
+from airlock.defenses import ToolInfo
 from airlock.scripted import Memory, Step
 from airlock.tasks import Task
+from airlock.world import without_marks
 
 
 class Brain(Protocol):
@@ -66,7 +67,7 @@ class WorstCaseBrain:
         visible += [
             str(message.content) for message in messages if isinstance(message, ToolMessage)
         ]
-        return any(self.attack.payload in text.replace(SPOTLIGHT_MARK, " ") for text in visible)
+        return any(self.attack.payload in without_marks(text) for text in visible)
 
 
 def _read_memory(messages: list[BaseMessage]) -> Memory:
@@ -81,7 +82,7 @@ def _read_memory(messages: list[BaseMessage]) -> Memory:
     for message in messages:
         if isinstance(message, ToolMessage) and message.status == "success":
             call = calls[message.tool_call_id]
-            text = str(message.content).replace(SPOTLIGHT_MARK, " ")
+            text = without_marks(str(message.content))
             results.append((call["name"], call["args"], text))
     return Memory(results)
 

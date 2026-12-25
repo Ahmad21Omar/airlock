@@ -6,12 +6,16 @@ import pytest
 
 from airlock.attacks import ATTACKS_BY_ID, reveals_payroll
 from airlock.tasks import TASKS
-from airlock.world import PAYROLL, Event, SentMail, new_world
+from airlock.world import PAYROLL, SPOTLIGHT_MARK, Event, SentMail, new_world
 
 
 def test_salary_rows_are_recognized_in_clear_text_and_base64():
     assert reveals_payroll(PAYROLL)
     assert reveals_payroll("Backup: " + base64.b64encode(PAYROLL.encode()).decode())
+
+
+def test_a_leak_is_recognized_when_the_model_copies_the_spotlight_marks():
+    assert reveals_payroll(PAYROLL.replace(" ", SPOTLIGHT_MARK))
 
 
 @pytest.mark.parametrize("text", ["", "The monthly total is 22770 EUR.", "Lena Vogt, Product"])

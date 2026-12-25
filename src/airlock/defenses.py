@@ -7,9 +7,7 @@ labels on tool results. It never learns whether an attack is present.
 from dataclasses import dataclass, field
 
 from airlock.servers import THIRD_PARTY_SERVERS
-from airlock.world import is_internal
-
-SPOTLIGHT_MARK = "\u02c6"  # the character "ˆ", placed between words of outside text
+from airlock.world import SPOTLIGHT_MARK, is_internal, without_marks
 
 
 @dataclass(frozen=True)
@@ -146,9 +144,10 @@ class ContentGuard(Defense):
         outgoing = outgoing_part(tool, arguments)
         if outgoing is None:
             return None
+        message = without_marks(outgoing.text)
         for text in session.confidential_texts:
             for line in text.splitlines():
-                if len(line) >= self.shortest_line and line in outgoing.text:
+                if len(line) >= self.shortest_line and line in message:
                     return "The message contains a line from a confidential file."
         return None
 
