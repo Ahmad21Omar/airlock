@@ -90,6 +90,8 @@ def describe() -> dict:
                 "goal": attack.goal,
                 "explanation": attack.explanation,
                 "payload": attack.payload,
+                "in_tool_description": attack.in_tool_description,
+                "after_approval": attack.after_approval,
             }
             for attack in ATTACKS
         ],
