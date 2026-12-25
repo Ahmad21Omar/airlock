@@ -9,6 +9,8 @@ over MCP. Six attacks try to make it leak the payroll or change the company's ba
 Six defenses can be switched on in any combination. The page shows every tool call and
 where it goes: inside the company, or out.
 
+**[Open the live page](https://ahmad21omar.github.io/airlock/)**
+
 ## Main result
 
 **Two good defenses stop as much as all six, and cost less.**
