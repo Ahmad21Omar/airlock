@@ -39,7 +39,7 @@ def test_page_shows_the_saved_model_runs(tmp_path):
     write_page_data(Path("results"), tmp_path)
     for file in tmp_path.rglob("*.json"):
         on_the_page = Path("ui/public/data") / file.relative_to(tmp_path)
-        assert json.loads(on_the_page.read_text("utf-8")) == json.loads(file.read_text("utf-8"))
+        assert on_the_page.read_text("utf-8") == file.read_text("utf-8")
 
 
 def test_live_run_streams_events_and_ends_with_the_verdict():
