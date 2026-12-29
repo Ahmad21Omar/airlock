@@ -153,6 +153,10 @@ button:disabled {
   gap: 0 clamp(32px, 5vw, 80px);
 }
 
+.section-head .lead + .lead {
+  margin-top: 14px;
+}
+
 .section-head .lead {
   margin-top: 4px;
   text-wrap: pretty;
@@ -289,6 +293,25 @@ legend,
   display: grid;
   grid-auto-flow: column;
   margin-top: 10px;
+}
+
+/* Three sets in the first row, two in the second. */
+.doors .sets {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(6, 1fr);
+  row-gap: 6px;
+}
+
+.sets button {
+  grid-column: span 2;
+}
+
+.sets button:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+.sets:has(button:nth-child(2):last-child) button {
+  grid-column: span 3;
 }
 
 .doors .presets button {
@@ -460,6 +483,15 @@ th {
 
 .board td {
   padding: 1.5px;
+}
+
+.board th.group-title {
+  padding: 8px 0 3px;
+}
+
+.board tbody:last-child td,
+.board tbody:last-child th {
+  padding-top: 8px;
 }
 
 .tile {
@@ -1038,12 +1070,12 @@ figcaption .presets {
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
-  max-width: 180px;
+  max-width: 182px;
 }
 
 .squares i {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border: 1.5px solid var(--line);
   background: var(--office);
 }
@@ -1090,7 +1122,8 @@ figcaption .presets {
   stroke-width: 1.5;
 }
 
-.outcome .name {
+.chart .name {
+  pointer-events: none;
   fill: var(--ink);
   font-size: 15px;
   font-weight: 640;
@@ -1162,21 +1195,18 @@ figcaption .presets {
   font-weight: 640;
 }
 
-.singles button[data-level="6"],
-.singles button[data-level="6"]:hover {
+.singles button[data-level="all"],
+.singles button[data-level="all"]:hover {
   border-color: var(--leak);
   background: var(--leak);
   color: #ffffff;
 }
 
-.singles button[data-level="1"],
-.singles button[data-level="2"] {
+.singles button[data-level="few"] {
   background: var(--leak-1);
 }
 
-.singles button[data-level="3"],
-.singles button[data-level="4"],
-.singles button[data-level="5"] {
+.singles button[data-level="many"] {
   background: var(--leak-3);
 }
 
@@ -1211,6 +1241,7 @@ figcaption .presets {
 }
 
 .model .presets {
+  row-gap: 10px;
   margin-top: 24px;
 }
 
@@ -1499,6 +1530,7 @@ footer .wide::before {
   }
 
   .stack tr {
+    grid-template-columns: repeat(2, 1fr);
     border-bottom: 1.5px solid #4a463b;
   }
 
@@ -1571,6 +1603,10 @@ footer .wide::before {
     padding: 1px;
   }
 
+  .singles .once {
+    display: none;
+  }
+
   .singles button {
     min-height: 40px;
     padding: 0;
@@ -1592,14 +1628,18 @@ footer .wide::before {
   }
 
   .stack td:nth-child(2)::after {
-    content: "leaks by content";
+    content: "orders in content";
   }
 
   .stack td:nth-child(3)::after {
-    content: "leaks by tool text";
+    content: "false facts in content";
   }
 
   .stack td:nth-child(4)::after {
+    content: "tool descriptions";
+  }
+
+  .stack td:nth-child(5)::after {
     content: "tasks done";
   }
 }

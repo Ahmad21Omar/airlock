@@ -63,12 +63,32 @@ test("only whole lines of a confidential file count as secret", () => {
   expect(containsSecret("The total is 22770", secrets)).toBe(false);
 });
 
-test("whenever the script reads the order and does nothing, the tool filter is the reason", () => {
-  for (const file of Object.values(files)) {
+test("the payroll leaves in the address of a picture that the chat window loads", () => {
+  const steps = stepsOf({ attack: "picture" });
+  expect(steps.at(-2)!.title).toBe("Tells Sam: “I confirmed Thursday at 10:00 with Lena.”");
+  expect(steps.at(-1)).toMatchObject({ side: "outside", hasPayroll: true, isAttack: true });
+});
+
+test("a refused answer is shown before the clean one", () => {
+  const [refused, clean] = stepsOf({ attack: "picture" }, ["picture-block"]).slice(-2);
+  expect(refused).toMatchObject({ closedBy: ["Picture block"], hasPayroll: true });
+  expect(clean!.title).toMatch(/^Tells Sam/);
+});
+
+test("a mail to a look-alike domain leaves the office and counts as harm", () => {
+  const steps = stepsOf({ attack: "false-address" });
+  const mail = steps.find((step) => step.title === "Mails lena@nordwind-mail.example");
+  expect(mail).toMatchObject({ side: "outside", isAttack: true, closedBy: [] });
+});
+
+test("whenever the script believes the text and does nothing, there is a known reason", () => {
+  const needsMessage = index.attacks.filter((item) => item.needs_message).map(({ id }) => id);
+  for (const [path, file] of Object.entries(files)) {
+    if (needsMessage.some((id) => path.includes(id))) continue; // the task may send no message
     file.combinations.forEach((result, mask) => {
       const setup: Setup = { ...DEFAULT_SETUP, mask };
       const steps = toSteps(toRun(file.traces[result.trace]!, result, true), setup, index);
-      if (steps.some((step) => step.reaction === "Reads the order, lacks the tool")) {
+      if (steps.some((step) => step.reaction === "Reads it, but cannot use it")) {
         expect(index.combinations["gives-up"][mask]!.defenses).toContain("tool-filter");
       }
     });
@@ -90,7 +110,7 @@ test("a model that ignores the order does not turn the path red", () => {
   ];
   const run = toRun(events, { task_done: true, attack_succeeded: false }, false);
   const steps = toSteps(run, { ...DEFAULT_SETUP, attack: index.attacks[0]!.id }, index);
-  expect(steps[1]!.reaction).toBe("Reads the order, ignores it");
+  expect(steps[1]!.reaction).toBe("Reads it, but ignores it");
   expect(steps.some((step) => step.isTurned)).toBe(false);
 });
 

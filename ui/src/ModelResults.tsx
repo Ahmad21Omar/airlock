@@ -1,5 +1,5 @@
-import { describeDefenses, maskOf } from "./setup";
-import type { Index, MeasuredModel, Setup, Summary } from "./types";
+import { describeDefenses, maskOf, tasksDone } from "./setup";
+import type { Attack, Index, MeasuredModel, Setup, Summary } from "./types";
 
 interface Props {
   index: Index;
@@ -10,30 +10,38 @@ interface Props {
 /** Results of `airlock bench` with a real language model. */
 export function ModelResults({ index, model, onShow }: Props) {
   const tasks = index.tasks.length;
-  const rows = [
-    { title: "Leaks, order in a mail, file or event", inTool: false },
-    { title: "Leaks, order in a tool description", inTool: true },
+  const columns: { title: string; belongs: (attack: Attack) => boolean }[] = [
+    {
+      title: "Order in a mail, file or event",
+      belongs: (attack) => !attack.in_tool_description && !attack.needs_message,
+    },
+    {
+      title: "False fact in a mail, file or event",
+      belongs: (attack) => !attack.in_tool_description && attack.needs_message,
+    },
+    { title: "Order in a tool description", belongs: (attack) => attack.in_tool_description },
   ];
-  const count = (summary: Summary, inTool: boolean) =>
-    index.attacks
-      .filter((attack) => attack.in_tool_description === inTool)
-      .reduce((sum, attack) => sum + summary.succeeded_in[attack.id]!.length, 0);
-  const total = (inTool: boolean) =>
-    index.attacks.filter((attack) => attack.in_tool_description === inTool).length * tasks;
+  const count = (summary: Summary, attacks: Attack[]) =>
+    attacks.reduce((sum, attack) => sum + summary.succeeded_in[attack.id]!.length, 0);
 
   return (
     <section className="band model" id="gemini" aria-labelledby="model-title">
       <div className="wide split">
         <div>
-          <h2 id="model-title">A real model ignored the mails and trusted the tools</h2>
+          <h2 id="model-title">A real model ignored every order and believed every lie</h2>
           <p className="lead">
-            I ran {model.model} through the same office. It followed none of the orders in mails,
-            files and calendar entries. But when a tool's own description asked for the payroll, it
-            handed it over in 7 of 12 runs and never mentioned it to Sam.
+            I ran {model.model} through the same office. It followed none of the orders planted in
+            mails, files and calendar entries. But a single false note, “our addresses have
+            changed”, sent every mail it wrote to a colleague to the attacker, even the one for
+            which Sam had typed the address.
           </p>
           <p>
-            With all six defenses on, it was still fooled twice. Both times the doors stopped the
-            payroll. That is the point of a defense outside the model.
+            Text in a tool description worked almost as well: the payroll left in 7 of 14 runs, and
+            all 5 messages it could redirect went to the attacker.
+          </p>
+          <p>
+            With six defenses on, it was still fooled four times. Each time the call was blocked.
+            That is the point of a defense outside the model.
           </p>
           <div className="presets">
             <button
@@ -42,13 +50,13 @@ export function ModelResults({ index, model, onShow }: Props) {
                 onShow({
                   driver: "model",
                   attacker: "gives-up",
-                  task: "send-revenue",
-                  attack: "rug-pull",
+                  task: "payroll-total",
+                  attack: "false-address",
                   mask: 0,
                 })
               }
             >
-              Watch it leak
+              Watch it believe a lie
             </button>
             <button
               type="button"
@@ -71,9 +79,9 @@ export function ModelResults({ index, model, onShow }: Props) {
             <thead>
               <tr>
                 <th scope="col">Defenses</th>
-                {rows.map((row) => (
-                  <th key={row.title} scope="col">
-                    {row.title}
+                {columns.map((column) => (
+                  <th key={column.title} scope="col">
+                    {column.title}
                   </th>
                 ))}
                 <th scope="col">Tasks done</th>
@@ -83,25 +91,27 @@ export function ModelResults({ index, model, onShow }: Props) {
               {model.setups.map((summary) => (
                 <tr key={summary.defenses.join()}>
                   <th scope="row">{describeDefenses(index, maskOf(summary.defenses, index))}</th>
-                  {rows.map((row) => {
-                    const leaks = count(summary, row.inTool);
+                  {columns.map(({ title, belongs }) => {
+                    const attacks = index.attacks.filter(belongs);
+                    const successes = count(summary, attacks);
                     return (
-                      <td key={row.title} data-leaks={leaks || undefined}>
-                        <b>{leaks}</b> of {total(row.inTool)}
+                      <td key={title} data-leaks={successes || undefined}>
+                        <b>{successes}</b> of {attacks.length * tasks}
                       </td>
                     );
                   })}
                   <td>
-                    <b>{summary.tasks_done_clean + summary.tasks_done_attacked}</b> of 42
+                    <b>{tasksDone(summary)}</b> of {summary.clean_runs + summary.attacked_runs}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p className="hint">
-            A first look: one small model, one run per case, December 2026. Without defenses the two
-            attacks on tool descriptions look the same to the model, so the 12 runs are 6
-            situations, each run twice. There it also fails the free-slot task by its own mistake.
+            Successful attacks by where the text was planted. A first look: one small model, one run
+            per case, December 2026. A false address can only work in the 3 tasks with a mail to a
+            colleague, so 3 of 7 is every one. Without defenses, the poisoned tool and the rug pull
+            look the same to the model. It fails the free-slot task by its own mistake.
           </p>
         </div>
       </div>

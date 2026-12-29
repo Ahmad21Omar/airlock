@@ -49,14 +49,16 @@ test("the model has no results for most combinations", () => {
 test("defenses are described in words", () => {
   const mask = maskOf(["tool-filter", "session-lock"], index);
   expect(mask).toBe(0b100100);
+  expect(index.combinations["gives-up"]).toHaveLength(256);
   expect(describeDefenses(index, 0)).toBe("No defenses");
   expect(describeDefenses(index, mask)).toBe("Tool filter + session lock");
-  expect(describeDefenses(index, 63)).toBe("All six defenses");
+  expect(describeDefenses(index, 63)).toBe("All but origin check and picture block");
+  expect(describeDefenses(index, 255)).toBe("All eight defenses");
 });
 
 test("combinations with equal results share a dot, and the smallest one stands for it", () => {
   const outcomes = groupOutcomes(index.combinations["tries-again"]);
-  expect(outcomes.flatMap((outcome) => outcome.masks)).toHaveLength(64);
+  expect(outcomes.flatMap((outcome) => outcome.masks)).toHaveLength(256);
   const lock = maskOf(["tool-filter", "session-lock"], index);
   expect(outcomes.find((outcome) => outcome.masks.includes(lock | 1))!.smallest).toBe(lock);
 });

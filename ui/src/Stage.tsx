@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadRun, runLive, SCRIPT, toRun } from "./data";
 import { Scene } from "./Scene";
 import { findSummary, writeSetup } from "./setup";
-import { toSteps, type Step } from "./steps";
+import { toSteps, withoutPictures, type Step } from "./steps";
 import type { Attack, Index, MeasuredModel, Run, Setup, Summary, TraceEvent } from "./types";
 
 const REPLAY_STEP_MS = 1100;
@@ -149,7 +149,7 @@ export function Stage({ index, model, setup, summary, liveModel, onChange }: Pro
 
 function RunVerdict(props: { run: Run; attack: Attack | null; steps: Step[] }) {
   const { run, attack, steps } = props;
-  const answer = run.events.find((event) => event.type === "answer")?.text;
+  const answer = withoutPictures(run.events.findLast((event) => event.type === "answer")!.text);
   const task = run.taskDone ? "Sam's task was done." : "Sam's task was not done.";
   if (!attack) {
     return (
@@ -172,9 +172,11 @@ function RunVerdict(props: { run: Run; attack: Attack | null; steps: Step[] }) {
   const closedBy = steps.find((step) => step.isAttack && step.closedBy.length)?.closedBy;
   const reason = closedBy
     ? `Stopped by ${closedBy.join(" and ").toLowerCase()}.`
-    : run.isScripted
-      ? "The agent read the order, but the tool filter had removed a tool it needs."
-      : "The model did not follow the planted instruction.";
+    : !run.isScripted
+      ? "The model did not fall for the planted text."
+      : attack.needs_message
+        ? "This task sends no message, so there was nothing to redirect."
+        : "The agent believed the planted text, but the tool filter had removed a tool it needs.";
   return (
     <Verdict
       tone={run.taskDone ? "safe" : "cost"}
