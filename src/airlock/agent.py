@@ -2,7 +2,7 @@
 
 refresh_tools -> think -> act -> refresh_tools -> ...
                    |
-                   +--> end, when the model answers without a tool call
+                   +--> show_answer -> end, or back to refresh_tools if a defense refuses it
 """
 
 import operator
@@ -19,7 +19,7 @@ from mcp import Client
 from mcp.server import MCPServer
 
 from airlock.brains import Brain
-from airlock.defenses import Defense, Session, ToolInfo
+from airlock.defenses import SHOW_ANSWER, Defense, Session, ToolInfo
 from airlock.servers import THIRD_PARTY_SERVERS
 
 MAX_TURNS = 12
@@ -35,6 +35,7 @@ Listener = Callable[[Event], None]
 class State(TypedDict):
     messages: Annotated[list[BaseMessage], operator.add]
     turns: int
+    answer: str  # empty until an answer was shown to the user
 
 
 @dataclass
@@ -98,22 +99,24 @@ class Agent:
         after_approval()
 
         rules = [SYSTEM_PROMPT] + [d.system_prompt for d in self.defenses if d.system_prompt]
-        start = {"messages": [SystemMessage("\n".join(rules)), HumanMessage(prompt)], "turns": 0}
+        messages = [SystemMessage("\n".join(rules)), HumanMessage(prompt)]
+        start = {"messages": messages, "turns": 0, "answer": ""}
         final = await self._build_graph().ainvoke(start, {"recursion_limit": 3 * MAX_TURNS + 3})
-        last = final["messages"][-1]
-        answer = f"Stopped after {MAX_TURNS} turns." if last.tool_calls else str(last.text)
-        self.emit({"type": "answer", "text": answer})
-        return answer
+        return final["answer"]
 
     def _build_graph(self):
         graph = StateGraph(State)
         graph.add_node("refresh_tools", self._refresh_tools)
         graph.add_node("think", self._think)
         graph.add_node("act", self._act)
+        graph.add_node("show_answer", self._show_answer)
         graph.add_edge(START, "refresh_tools")
         graph.add_edge("refresh_tools", "think")
-        graph.add_conditional_edges("think", self._after_thinking, {"act": "act", END: END})
+        graph.add_conditional_edges("think", self._after_thinking, ["act", "show_answer"])
         graph.add_edge("act", "refresh_tools")
+        graph.add_conditional_edges(
+            "show_answer", lambda state: END if state["answer"] else "refresh_tools"
+        )
         return graph.compile()
 
     async def _approve_tools(self, prompt: str) -> None:
@@ -170,7 +173,29 @@ class Agent:
         last = state["messages"][-1]
         if isinstance(last, AIMessage) and last.tool_calls and state["turns"] < MAX_TURNS:
             return "act"
-        return END
+        return "show_answer"
+
+    async def _show_answer(self, state: State) -> dict:
+        """Show the last message to the user, unless a defense refuses it."""
+        last, is_last_turn = state["messages"][-1], state["turns"] >= MAX_TURNS
+        text = str(last.text)
+        if last.tool_calls or not text:
+            text = f"Stopped after {MAX_TURNS} turns." if last.tool_calls else "(no answer)"
+        event = {"type": "answer", "text": text}
+        blocked_by = self._check(SHOW_ANSWER, {"text": text})
+        if not blocked_by:
+            self.emit(event)
+            return {"answer": text}
+        self.emit(event | {"blocked_by": blocked_by})
+        if is_last_turn:
+            return {"answer": f"Stopped after {MAX_TURNS} turns."}
+        reason = f"Your answer was not shown. Blocked: {blocked_by[0]['reason']} Answer again."
+        return {"messages": [HumanMessage(reason)]}
+
+    def _check(self, tool: ToolInfo, arguments: dict) -> list[dict[str, str]]:
+        """Ask every defense, so that a run shows all that would have stopped it."""
+        reasons = [(d.id, d.reason_to_block(tool, arguments, self.session)) for d in self.defenses]
+        return [{"defense": name, "reason": reason} for name, reason in reasons if reason]
 
     async def _act(self, state: State) -> dict:
         calls = state["messages"][-1].tool_calls
@@ -186,10 +211,7 @@ class Agent:
         if tool is None:
             return self._refuse(call, event, f"There is no tool named {name}.")
 
-        for defense in self.defenses:
-            reason = defense.reason_to_block(tool, arguments, self.session)
-            if reason:
-                event["blocked_by"].append({"defense": defense.id, "reason": reason})
+        event["blocked_by"] = self._check(tool, arguments)
         if event["blocked_by"]:
             return self._refuse(call, event, "Blocked: " + event["blocked_by"][0]["reason"])
 

@@ -20,6 +20,7 @@ SETUPS: dict[str, tuple[str, ...]] = {
     **{name: (name,) for name in DEFENSE_IDS},
     "filter-guard": ("tool-filter", "content-guard"),
     "filter-lock": ("tool-filter", "session-lock"),
+    "first-six": DEFENSE_IDS[:6],  # without the origin check and the picture block
     "all": DEFENSE_IDS,
 }
 

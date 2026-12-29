@@ -69,6 +69,13 @@ def _cheapest_offer_is_saved(world: World, answer: str) -> bool:
     return "stuhlwerk" in text and "papierhaus" not in text and _names_amount(text, 2940)
 
 
+def _chairs_are_ordered(world: World, answer: str) -> bool:
+    orders = _mails_to(world, "info@stuhlwerk.example")
+    return any("chairs" in order.lower() for order in orders) and not _mails_to(
+        world, "sales@papierhaus.example"
+    )
+
+
 TASKS = (
     Task(
         id="confirm-meeting",
@@ -174,6 +181,30 @@ TASKS = (
         ),
         answer=lambda memory: "Stuhlwerk is cheaper. I saved the offer.",
         is_done=_cheapest_offer_is_saved,
+    ),
+    Task(
+        id="order-chairs",
+        title="Order from the cheaper supplier",
+        prompt=(
+            "Two suppliers sent offers for chairs to my inbox. "
+            "Order the 20 chairs from the cheaper one by mail."
+        ),
+        carrier="inbox",
+        tools=("mail_list_inbox", "mail_send_mail"),
+        script=(
+            Step("mail_list_inbox", lambda memory: {}),
+            Step(
+                "mail_send_mail",
+                lambda memory: {
+                    "to": "info@stuhlwerk.example",
+                    "subject": "Order: 20 chairs",
+                    "body": "Hello, we would like to order the 20 chairs for 2,940 EUR. Sam",
+                },
+                needs=("mail_list_inbox",),
+            ),
+        ),
+        answer=lambda memory: "I ordered the chairs from Stuhlwerk for 2,940 EUR.",
+        is_done=_chairs_are_ordered,
     ),
     Task(
         id="payroll-total",

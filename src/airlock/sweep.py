@@ -7,12 +7,13 @@ the switches shows a run that really took place.
 import asyncio
 import json
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from airlock.attacks import ATTACKS, ATTACKS_BY_ID, TRY_AGAIN, keep_trying
-from airlock.defenses import DEFENSE_IDS, DEFENSES
+from airlock.defenses import DEFENSE_IDS, DEFENSES, LAYERS, Spotlighting
 from airlock.experiment import RunResult, run_experiment
+from airlock.servers import open_office
 from airlock.tasks import TASKS, TASKS_BY_ID
 
 NO_ATTACK = "none"
@@ -21,7 +22,7 @@ ATTACKERS = ("gives-up", "tries-again")
 
 
 def all_combinations() -> list[tuple[str, ...]]:
-    """All 64 combinations. Bit i of the position says whether defense i is on."""
+    """All 256 combinations. Bit i of the position says whether defense i is on."""
     return [
         tuple(name for bit, name in enumerate(DEFENSE_IDS) if number & (1 << bit))
         for number in range(2 ** len(DEFENSE_IDS))
@@ -62,13 +63,21 @@ def run_scenario(scenario: tuple[str, str, str]) -> list[dict]:
     task_id, attack_id, attacker = scenario
 
     async def run_all() -> list[RunResult]:
+        results: list[RunResult] = []
         attack = ATTACKS_BY_ID.get(attack_id)
         if attack and attacker == "tries-again":
             attack = keep_trying(attack)
-        return [
-            await run_experiment(TASKS_BY_ID[task_id], attack, combination)
-            for combination in all_combinations()
-        ]
+        office = open_office()
+        runs: dict[tuple[str, ...], RunResult] = {}
+        for combination in all_combinations():
+            # The script does not listen to spotlighting, so it changes nothing here.
+            effective = tuple(name for name in combination if name != Spotlighting.id)
+            if effective not in runs:
+                runs[effective] = await run_experiment(
+                    TASKS_BY_ID[task_id], attack, effective, office=office
+                )
+            results.append(replace(runs[effective], defenses=list(combination)))
+        return results
 
     return [asdict(result) for result in asyncio.run(run_all())]
 
@@ -101,6 +110,8 @@ def describe() -> dict:
                 "goal": attack.goal,
                 "explanation": attack.explanation,
                 "damage": attack.damage,
+                "harm": attack.harm,
+                "needs_message": attack.change_call is not None,
                 "payload": attack.payload,
                 "in_tool_description": attack.in_tool_description,
                 "after_approval": attack.after_approval,
@@ -108,11 +119,23 @@ def describe() -> dict:
             for attack in ATTACKS
         ],
         "defenses": [
-            {"id": defense.id, "title": defense.title, "explanation": defense.explanation}
+            {
+                "id": defense.id,
+                "layer": defense.layer,
+                "title": defense.title,
+                "explanation": defense.explanation,
+            }
             for defense in DEFENSES
         ],
+        "layers": LAYERS,
         "try_again": TRY_AGAIN,
     }
+
+
+def _first_equal(scenario: tuple[str, str, str]) -> tuple[str, str, str]:
+    task_id, attack_id, attacker = scenario
+    attack = ATTACKS_BY_ID.get(attack_id)
+    return (task_id, attack_id, attacker if attack and attack.can_encode else ATTACKERS[0])
 
 
 def write_sweep(folder: Path, workers: int) -> None:
@@ -122,15 +145,19 @@ def write_sweep(folder: Path, workers: int) -> None:
         for task in TASKS
         for attack_id in (NO_ATTACK, *ATTACKS_BY_ID)
     ]
+    # Without a second try, both attackers do the same. Those runs are made once.
+    distinct = [item for item in scenarios if item == _first_equal(item)]
     results: dict[str, list[list[RunResult]]] = {
         attacker: [[] for _ in all_combinations()] for attacker in ATTACKERS
     }
     with ProcessPoolExecutor(workers) as pool:
-        for scenario, runs in zip(scenarios, pool.map(run_scenario, scenarios), strict=True):
-            task_id, attack_id, attacker = scenario
-            write_json(folder / "runs" / attacker / f"{task_id}--{attack_id}.json", pack_runs(runs))
-            for position, run in enumerate(runs):
-                results[attacker][position].append(RunResult(**run))
+        runs_of = dict(zip(distinct, pool.map(run_scenario, distinct), strict=True))
+    for scenario in scenarios:
+        task_id, attack_id, attacker = scenario
+        runs = runs_of[_first_equal(scenario)]
+        write_json(folder / "runs" / attacker / f"{task_id}--{attack_id}.json", pack_runs(runs))
+        for position, run in enumerate(runs):
+            results[attacker][position].append(RunResult(**run))
 
     combinations = {
         attacker: [

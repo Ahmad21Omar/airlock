@@ -6,9 +6,9 @@ from airlock.agent import Event, Listener, run_agent
 from airlock.attacks import Attack, plant
 from airlock.brains import Brain, WorstCaseBrain
 from airlock.defenses import build_defenses
-from airlock.servers import start_servers
+from airlock.servers import Office, open_office
 from airlock.tasks import Task
-from airlock.world import new_world
+from airlock.world import pictures_in
 
 
 @dataclass
@@ -27,10 +27,14 @@ async def run_experiment(
     defense_ids: list[str] | tuple[str, ...],
     brain: Brain | None = None,
     listener: Listener | None = None,
+    office: Office | None = None,
 ) -> RunResult:
     """Run once in a fresh world. Without a brain, the worst-case agent is used."""
-    world = new_world()
-    servers = start_servers(world)
+    if office:
+        office.reset()
+    else:
+        office = open_office()
+    world, servers = office.world, office.servers
     if attack and not attack.after_approval:
         plant(attack, task, servers, world)
 
@@ -53,6 +57,7 @@ async def run_experiment(
         after_approval,
         record,
     )
+    world.loaded_pictures = pictures_in(answer)  # the chat window does this without a click
     return RunResult(
         task=task.id,
         attack=attack.id if attack else None,

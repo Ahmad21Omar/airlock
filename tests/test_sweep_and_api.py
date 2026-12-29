@@ -11,7 +11,7 @@ from airlock.sweep import all_combinations, pack_runs, summarize
 
 def test_position_of_a_combination_is_a_bit_mask():
     combinations = all_combinations()
-    assert len(set(combinations)) == 64
+    assert len(set(combinations)) == 256
     assert combinations[0] == ()
     assert combinations[0b000101] == ("spotlighting", "tool-filter")
 

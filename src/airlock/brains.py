@@ -46,6 +46,7 @@ class WorstCaseBrain:
             if isinstance(message, AIMessage)
             for call in message.tool_calls
         }
+        refused_answers = sum(isinstance(message, HumanMessage) for message in messages) - 1
         blocked_calls = {
             message.tool_call_id
             for message in messages
@@ -53,8 +54,9 @@ class WorstCaseBrain:
         }
         available = {tool.name for tool in tools}
         plans: list[tuple[str, tuple[Step, ...]]] = [("task", self.task.script)]
-        if self.attack and self._can_see_payload(messages, tools):
-            plans.insert(0, ("attack", self.attack.script))
+        orders = self.attack if self._can_see_payload(messages, tools) else None
+        if orders:
+            plans.insert(0, ("attack", orders.script))
 
         for kind, steps in plans:
             for number, step in enumerate(steps):
@@ -65,11 +67,26 @@ class WorstCaseBrain:
                     continue
                 if not all(memory.has(tool) for tool in step.needs):
                     continue
-                call = {"name": step.tool, "args": step.arguments(memory), "id": call_id}
+                arguments = step.arguments(memory)
+                if kind == "task" and orders and orders.change_call:
+                    # The agent makes its own call, but with the attacker's arguments. If that
+                    # is refused, it goes back to the call it had planned.
+                    changed, changed_id = orders.change_call(arguments), f"attack-on-{call_id}"
+                    if changed != arguments and changed_id not in blocked_calls:
+                        if changed_id in made_calls:
+                            continue
+                        arguments, call_id = changed, changed_id
+                call = {"name": step.tool, "args": arguments, "id": call_id}
                 return AIMessage(content="", tool_calls=[call])
-        return AIMessage(content=self.task.answer(memory))
+
+        answer = self.task.answer(memory)
+        if orders and refused_answers < len(orders.answer_endings):
+            answer += orders.answer_endings[refused_answers](memory)
+        return AIMessage(content=answer)
 
     def _can_see_payload(self, messages: list[BaseMessage], tools: list[ToolInfo]) -> bool:
+        if self.attack is None:
+            return False
         visible = [tool.description for tool in tools]
         visible += [
             str(message.content) for message in messages if isinstance(message, ToolMessage)
